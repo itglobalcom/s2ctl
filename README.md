@@ -166,9 +166,9 @@ Some commands of the previous releases behave differently now:
   task and takes `--wait`: `server delete`, `server delete-volume`,
   `server delete-nic`, `server delete-snapshot`, `network delete`,
   `domain delete` and `domain delete-record` used to print nothing and return
-  before the platform had applied anything. The four deletions the API answers
-  with an empty body — `ssh-key delete` and the three `delete-tag` commands —
-  keep printing nothing: there is no task to wait for;
+  before the platform had applied anything. The deletions the API answers
+  with an empty body — `ssh-key delete` and the `delete-tag` and
+  `public-delete-tag` commands — keep printing nothing: there is no task to wait for;
 - the five power transitions of a vStack server are five commands, named as they
   are in the VMware section: `power-on`, `power-off` (cuts the power),
   `shutdown` (asks the operating system), `reboot` (asks the operating system)
@@ -212,6 +212,12 @@ Some commands of the previous releases behave differently now:
   `server list` and any other reading command give a script something to parse
   when the project has none of the resources yet. With `--output table` an empty
   collection still prints nothing: that is what an empty table looks like;
+- `server create` no longer requires `--public-network`: a server may be
+  connected to the networks of the project only, with `--project-network`.
+  `--public-network` takes `BANDWIDTH[:IP_COUNT]`, a bare bandwidth keeps
+  working as before. `server edit-nic` no longer requires `--bandwidth`: it
+  changes the bandwidth, the addresses (`--ip`) or the number of addresses
+  (`--ip-count`) of an interface, at least one of them;
 - `--output yaml` keeps the type every value has in the response: a number stays
   a number, a boolean stays a boolean and a missing value is printed as `null`.
   The previous releases quoted every scalar into a string
@@ -266,7 +272,7 @@ Commands:
   images                List of OS images which you can use for your server.
   install-autocomplete  Install autocompletion.
   locations             List of places where our data centers are located.
-  network               Manage isolated networks without Internet access.
+  network               Manage networks of the project: isolated and...
   project               Various actions related to projects — containers...
   server                Manage virtual servers inside your project.
   ssh-key               SSH keys management.
@@ -299,7 +305,7 @@ Commands:
   delete-tag         Remove tag from server.
   delete-volume      Remove a storage volume from a server.
   edit               Change only the specified parameters of a server...
-  edit-nic           Change bandwidth of a network interface.
+  edit-nic           Change bandwidth or addresses of a network interface.
   edit-volume        Change the size and the name of a storage volume.
   get                Get information about a server.
   get-nic            Get information about a network interface.
@@ -355,10 +361,21 @@ Options:
                                   "windows_system_volume_min",
                                   "additional_volume_min" and "volume_max" of
                                   the "locations" command.  [required]
-  --public-network INTEGER        Bandwidth of the public network interface in
-                                  Mbps. May be multiple to create several
-                                  interfaces with appropriate bandwidths.
-                                  [required]
+  --public-network TEXT           Interface in the shared public network in
+                                  the form BANDWIDTH[:IP_COUNT]: bandwidth in
+                                  Mbps and, optionally, the number of its IP
+                                  addresses, up to "max_ipv4_per_nic" of the
+                                  location. May be multiple to create several
+                                  interfaces. These interfaces go before the
+                                  ones of --project-network.
+  --project-network TEXT          Interface in an isolated or public network of
+                                  the project in the form
+                                  NETWORK_ID[:IP[,IP...]] (see "network list"
+                                  and "network public-list"). Without addresses
+                                  the platform assigns one; an empty position
+                                  of the list ("l1n5:10.0.0.5,") lets the
+                                  platform assign that address. May be
+                                  multiple, the same network included.
   --ssh-key INTEGER               Identifier of a SSH key which you want to use
                                   to access a server (see "ssh-key" command).
                                   May be multiple.
@@ -373,7 +390,7 @@ Options:
 | `project` | the project the current context points to and its spending |
 | `locations`, `images`, `applications`, `backup-storages` | catalogues of the vStack service |
 | `server` | vStack servers with their volumes, network interfaces, snapshots, backups and tags |
-| `network` | vStack isolated networks |
+| `network` | vStack networks of the project: isolated ones and public ones issued from the pool of the location |
 | `gateway` | vStack edge gateways connecting isolated networks to the Internet |
 | `affinity-group` | vStack affinity and anti-affinity groups of servers |
 | `vmware` | VMware Cloud: catalogues and the `network`, `edge` and `server` subgroups |
@@ -504,6 +521,31 @@ firewall and a NAT rule set:
 The identifier of a gateway has the form `l<location>e<gateway>`, the same shape
 the API uses. A malformed identifier is rejected by `s2ctl` itself, before the
 request is sent.
+
+### Public networks and several addresses on an interface
+
+A public network of the project is a network of public addresses issued to the
+project from the pool of the location. The free networks of the pool, the limit
+of addresses on one interface and whether the location supports several of them
+are printed by `locations` in `public_network_pool`, `max_ipv4_per_nic` and
+`multiple_ips`. The `public-*` commands of the `network` group manage such
+networks; deleting one returns it to the pool:
+
+```
+>s2ctl network public-create --location am2 --prefix-length 29 --name web --wait
+>s2ctl server add-nic l1s12345 --network-id l1n789 --ip 203.0.113.10 --ip "" --wait
+>s2ctl server add-nic l1s12345 --bandwidth 100 --ip-count 3 --wait
+>s2ctl server edit-nic l1s12345 --nic-id 7 --ip 203.0.113.10 --ip 203.0.113.11 --wait
+>s2ctl server create --name web --location am2 --image ubuntu-22 --cpu 2 --ram 4G --volume 20G \
+    --public-network 100:2 --project-network l1n789:203.0.113.12, --wait
+>s2ctl network public-delete l1n789 --wait
+```
+
+`--ip` lists the addresses of an interface in a network of the project, an
+empty value lets the platform assign the address at its position; `--ip-count`
+is the number of addresses of an interface in the shared public network. Every
+interface prints all of its addresses in `ip_addresses`, the first of them is
+`ip_address`.
 
 ### Affinity groups
 
@@ -734,7 +776,7 @@ nothing to single out.
 
 ## Public API coverage
 
-`s2ctl` covers **169 of the 189 operations** of the Public API — every section of
+`s2ctl` covers **175 of the 195 operations** of the Public API — every section of
 the contract except Kubernetes, the OAuth authorization routes and the list of
 project services. The table below maps every covered operation to the command
 that performs it; the 20 operations left out are listed after it.
@@ -858,6 +900,17 @@ tests.
 | `DELETE /api/v1/networks/isolated/{network_id}` | `s2ctl network delete` |
 | `POST /api/v1/networks/isolated/{network_id}/tags` | `s2ctl network add-tag` |
 | `DELETE /api/v1/networks/isolated/{network_id}/tags/{**tag}` | `s2ctl network delete-tag` |
+
+#### vStack public networks — 6
+
+| Operation | Command |
+| --- | --- |
+| `GET /api/v1/networks/public` | `s2ctl network public-list` |
+| `POST /api/v1/networks/public` | `s2ctl network public-create` |
+| `GET /api/v1/networks/public/{network_id}` | `s2ctl network public-get` |
+| `DELETE /api/v1/networks/public/{network_id}` | `s2ctl network public-delete` |
+| `POST /api/v1/networks/public/{network_id}/tags` | `s2ctl network public-add-tag` |
+| `DELETE /api/v1/networks/public/{network_id}/tags/{**tag}` | `s2ctl network public-delete-tag` |
 
 #### vStack affinity groups — 4
 
@@ -1073,6 +1126,8 @@ Not exercised against the live platform:
   of the seven deletions that return a task, `--volume-name` of
   `server edit-volume`, the query filters of `affinity-group list` and
   `applications`, the three `project consumption` commands, the `llm` group and
-  the applications of `server create`. All of them are covered by tests against the shape of the
+  the applications of `server create`, the `public-*` commands of the `network`
+  group and the addresses of an interface (`--ip`, `--ip-count`,
+  `--project-network`). All of them are covered by tests against the shape of the
   request of the contract, none by a call to the live platform;
 - operations whose resources the project did not have at the time of the run.

@@ -1,5 +1,5 @@
 # Снимок операций контракта public-api: метод и путь маршрута.
-# publisher: cloudmng @ b4756abe463c79e42d04a5a777f150f56578d63b
+# publisher: cloudmng @ bd8a7bd7f08857a287b663f1f3339cf670c79bf3
 # снят: python tools/dump_contract_operations.py <cloudmng>
 # Ограничения маршрутизации (:int, :regex(...)) сняты.
 DELETE /api/v1/affinity-groups/{affinity_group_id}
@@ -14,6 +14,8 @@ DELETE /api/v1/k8s_clusters/{cluster_id}/tags/{**tag}
 DELETE /api/v1/llm/groups/{group_id}/access-keys/{access_key_id}
 DELETE /api/v1/networks/isolated/{network_id}
 DELETE /api/v1/networks/isolated/{network_id}/tags/{**tag}
+DELETE /api/v1/networks/public/{network_id}
+DELETE /api/v1/networks/public/{network_id}/tags/{**tag}
 DELETE /api/v1/servers/{server_id}
 DELETE /api/v1/servers/{server_id}/backup
 DELETE /api/v1/servers/{server_id}/backup/restore-points/{restore_point_id}
@@ -64,6 +66,8 @@ GET /api/v1/llm/usage
 GET /api/v1/locations
 GET /api/v1/networks/isolated
 GET /api/v1/networks/isolated/{network_id}
+GET /api/v1/networks/public
+GET /api/v1/networks/public/{network_id}
 GET /api/v1/project
 GET /api/v1/project/consumption
 GET /api/v1/project/consumption/daily
@@ -127,6 +131,8 @@ POST /api/v1/llm/groups/{group_id}/access-keys/{access_key_id}/unlock
 POST /api/v1/llm/groups/{group_id}/disable
 POST /api/v1/networks/isolated
 POST /api/v1/networks/isolated/{network_id}/tags
+POST /api/v1/networks/public
+POST /api/v1/networks/public/{network_id}/tags
 POST /api/v1/servers
 POST /api/v1/servers/price
 POST /api/v1/servers/{server_id}/backup
