@@ -8,6 +8,7 @@ from ssclient.affinity_group_id import AFFINITY_GROUP_ID_TEMPLATE, AffinityGroup
 from ssclient.gateway.gateway_id import GATEWAY_ID_TEMPLATE, GatewayId
 from ssclient.network.network_id import NETWORK_ID_TEMPLATE, NetworkId
 from ssclient.server.backup_entities import BackupScheduleEntity, Weekday
+from ssclient.server.nic import ProjectNicCreationData, PublicNicCreationData
 from ssclient.server.server_id import SERVER_ID_TEMPLATE, ServerId
 from ssclient.task_id import TaskId, supported_formats_hint
 
@@ -42,6 +43,13 @@ _GROUP_ID_HINT = 'affinity group id format: {template}'.format(
 )
 _SERVER_ID_HINT = 'server id format: {template}'.format(template=SERVER_ID_TEMPLATE)
 _TASK_ID_HINT = 'supported task id formats: {hint}'.format(hint=supported_formats_hint())
+_PUBLIC_NIC_HINT = 'public network interface format: BANDWIDTH[:IP_COUNT], e.g. "100" or "100:3"'
+_PROJECT_NIC_HINT = (
+    'project network interface format: NETWORK_ID[:IP[,IP...]], e.g. "l1n5" or "l1n5:10.0.0.5,", '
+    + 'where NETWORK_ID is {template}'
+).format(template=NETWORK_ID_TEMPLATE)
+_NIC_PART_SEPARATOR = ':'
+_IP_SEPARATOR = ','
 _RULES_FIELD = 'rules'
 _SCHEDULE_FIELD = 'schedule'
 _BACKUP_STATE_FIELD = 'enabled'
@@ -72,6 +80,22 @@ def parse_network_ids(_ctx, _click_param, raw_ids: Sequence[str]) -> Tuple[Netwo
     return tuple(
         _parsed(NetworkId.try_parse(raw_id), _NETWORK_ID_HINT) for raw_id in raw_ids
     )
+
+
+def parse_ip_addresses(_ctx, _click_param, raw_addresses: Sequence[str]) -> Tuple[Optional[str], ...]:
+    return tuple(_platform_assigned_as_none(raw_address) for raw_address in raw_addresses)
+
+
+def parse_public_nics(
+    _ctx, _click_param, raw_nics: Sequence[str],
+) -> Tuple[PublicNicCreationData, ...]:
+    return tuple(_public_nic(raw_nic) for raw_nic in raw_nics)
+
+
+def parse_project_nics(
+    _ctx, _click_param, raw_nics: Sequence[str],
+) -> Tuple[ProjectNicCreationData, ...]:
+    return tuple(_project_nic(raw_nic) for raw_nic in raw_nics)
 
 
 def parse_gateway_id(_ctx, _click_param, raw_id: str) -> GatewayId:
@@ -169,6 +193,39 @@ def period_options(func):
         '--from', 'period_from', type=_PERIOD_DATE, callback=parse_date, help=_PERIOD_FROM_HELP,
     )
     return period_from(period_to(func))
+
+
+def _public_nic(raw_nic: str) -> PublicNicCreationData:
+    raw_bandwidth, separator, raw_count = raw_nic.partition(_NIC_PART_SEPARATOR)
+    bandwidth = _nic_number(raw_bandwidth)
+    if not separator:
+        return PublicNicCreationData(bandwidth_mbps=bandwidth)
+    return PublicNicCreationData(bandwidth_mbps=bandwidth, ip_address_count=_nic_number(raw_count))
+
+
+def _nic_number(raw_number: str) -> int:
+    try:
+        return int(raw_number)
+    except ValueError as exc:
+        raise click.BadParameter(_PUBLIC_NIC_HINT) from exc
+
+
+def _project_nic(raw_nic: str) -> ProjectNicCreationData:
+    raw_network_id, separator, raw_addresses = raw_nic.partition(_NIC_PART_SEPARATOR)
+    network_id = _parsed(NetworkId.try_parse(raw_network_id), _PROJECT_NIC_HINT)
+    if not separator:
+        return ProjectNicCreationData(network_id=network_id)
+    return ProjectNicCreationData(
+        network_id=network_id,
+        ip_addresses=tuple(
+            _platform_assigned_as_none(raw_address.strip())
+            for raw_address in raw_addresses.split(_IP_SEPARATOR)
+        ),
+    )
+
+
+def _platform_assigned_as_none(raw_address: str) -> Optional[str]:
+    return raw_address or None
 
 
 def _parsed(parsed_id: Optional[_ParsedId], hint: str) -> _ParsedId:

@@ -9,9 +9,17 @@ from s2ctl.click import S2CTLCommand, echo, output_option, wait_option
 from s2ctl.client import client_factory
 from s2ctl.entrypoint import entry_point
 from s2ctl.formatters import general_fields_sort
-from s2ctl.params import parse_network_id, parse_server_id, schedule_file_option
+from s2ctl.params import (
+    parse_ip_addresses,
+    parse_network_id,
+    parse_project_nics,
+    parse_public_nics,
+    parse_server_id,
+    schedule_file_option,
+)
 from ssclient.network.network_id import NetworkId
 from ssclient.server.backup_entities import BackupScheduleEntity
+from ssclient.server.nic import ProjectNicCreationData, PublicNicCreationData
 from ssclient.server.server import ServerApplication, ServerService, VolumeCreationData
 from ssclient.server.server_id import SERVER_ID_TEMPLATE, ServerId
 
@@ -19,6 +27,15 @@ SERVER_ID_ARG = 'server-id'
 
 _SCHEDULE_FILE_FLAG = '--schedule-file'
 _SCHEDULE_DEST = 'schedule'
+_IP_HELP = (
+    'IP address of the interface in the project network. May be multiple, up to "max_ipv4_per_nic" '
+    + 'of the location (see "locations" command). Pass an empty value ("") to let the platform '
+    + 'assign the address at that position.'
+)
+_IP_COUNT_HELP = (
+    'Number of IP addresses of the interface in the shared public network, up to "max_ipv4_per_nic" '
+    + 'of the location (see "locations" command).'
+)
 _RESTORE_POINT_ID_HELP = 'Restore point identifier (see "list-restore-point").'
 _APPLICATION_PARAMETER_HINT = (
     'application parameter format: APPLICATION:NAME=VALUE, e.g. "wordpress:admin_email=me@example.com"'
@@ -174,11 +191,22 @@ def server():
 @click.option(
     '--public-network',
     'public_networks',
-    type=int,
-    required=True,
     multiple=True,
-    help='Bandwidth of the public network interface in Mbps. '
-    + 'May be multiple to create several interfaces with appropriate bandwidths.',
+    callback=parse_public_nics,
+    help='Interface in the shared public network in the form BANDWIDTH[:IP_COUNT]: bandwidth in Mbps '
+    + 'and, optionally, the number of its IP addresses, up to "max_ipv4_per_nic" of the location. '
+    + 'May be multiple to create several interfaces. These interfaces go before the ones of '
+    + '--project-network.',
+)
+@click.option(
+    '--project-network',
+    'project_networks',
+    multiple=True,
+    callback=parse_project_nics,
+    help='Interface in an isolated or public network of the project in the form '
+    + 'NETWORK_ID[:IP[,IP...]] (see "network list" and "network public-list"). Without addresses '
+    + 'the platform assigns one; an empty position of the list ("l1n5:10.0.0.5,") lets the platform '
+    + 'assign that address. May be multiple, the same network included.',
 )
 @click.option(
     '--ssh-key',
@@ -220,7 +248,8 @@ def create(
     cpu: int,
     ram: int,
     volumes: Sequence[VolumeCreationData],
-    public_networks: Sequence[int],
+    public_networks: Sequence[PublicNicCreationData],
+    project_networks: Sequence[ProjectNicCreationData],
     ssh_key_ids: List[int],
     backup: Optional[BackupScheduleEntity],
     application_ids: Sequence[str],
@@ -239,7 +268,7 @@ def create(
             cpu=cpu,
             ram_mb=ram,
             volumes=volumes,
-            networks=public_networks,
+            networks=(*public_networks, *project_networks),
             ssh_key_ids=ssh_key_ids,
             backup=backup,
             applications=applications,
@@ -493,8 +522,10 @@ def delete_volume(ctx, server_id: ServerId, volume_id: int, wait: bool):
     type=str,
     required=False,
     callback=parse_network_id,
-    help='Network identifier (see "network" command).',
+    help='Identifier of an isolated or public network of the project '
+    + '(see "network list" and "network public-list").',
 )
+@click.option('--ip', 'ip_addresses', multiple=True, callback=parse_ip_addresses, help=_IP_HELP)
 @click.option(
     '--bandwidth',
     type=int,
@@ -502,25 +533,38 @@ def delete_volume(ctx, server_id: ServerId, volume_id: int, wait: bool):
     help='Public network interface bandwidth. '
     + 'Interface bandwidth in Mbps, the bandwidth value must be a multiple of 10 Mbps.',
 )
+@click.option('--ip-count', 'ip_address_count', type=int, required=False, help=_IP_COUNT_HELP)
 @click.pass_context
 def add_nic(
-    ctx, server_id: ServerId, network_id: Optional[NetworkId], bandwidth: Optional[int], wait: bool,
+    ctx,
+    server_id: ServerId,
+    network_id: Optional[NetworkId],
+    ip_addresses: Sequence[Optional[str]],
+    bandwidth: Optional[int],
+    ip_address_count: Optional[int],
+    wait: bool,
 ):
     """
     Add new network interface to a server.
 
-    Only one of the following parameters can be specified: `network_id` and `bandwidth`!
-    If you pass both the parameters you get an error.
-    Pass `network_id` if you need to connect to isolated network. If you need to connect
-    to public network pass `bandwidth`.
+    The interface goes either to a network of the project, given by `--network-id` with
+    its addresses in `--ip`, or to the shared public network, given by `--bandwidth` with
+    the number of its addresses in `--ip-count`. Options of the two kinds cannot be mixed.
     """
-    if network_id and bandwidth:
-        raise ExclusiveOptionsError(['network-id', 'bandwidth'])
-
+    _check_nic_kind(
+        project_options={'network-id': network_id is not None, 'ip': bool(ip_addresses)},
+        public_options={'bandwidth': bandwidth is not None, 'ip-count': ip_address_count is not None},
+    )
     server_service = _get_server_serivce(ctx)
     nic_service = server_service.nics(server_id=server_id)
     service_resp = asyncio.run(
-        nic_service.create(network_id=network_id, bandwidth=bandwidth, wait=wait),
+        nic_service.create(
+            network_id=network_id,
+            bandwidth=bandwidth,
+            ip_addresses=ip_addresses,
+            ip_address_count=ip_address_count,
+            wait=wait,
+        ),
     )
     echo(service_resp)
 
@@ -560,16 +604,42 @@ def get_nic(ctx, server_id: ServerId, nic_id: int):
 @click.option(
     '--bandwidth',
     type=int,
-    required=True,
+    required=False,
     help='New public network interface bandwidth in Mbps, must be a multiple of 10 Mbps.',
 )
+@click.option('--ip', 'ip_addresses', multiple=True, callback=parse_ip_addresses, help=_IP_HELP)
+@click.option('--ip-count', 'ip_address_count', type=int, required=False, help=_IP_COUNT_HELP)
 @click.pass_context
-def edit_nic(ctx, server_id: ServerId, nic_id: int, bandwidth: int, wait: bool):
-    """Change bandwidth of a network interface."""
+def edit_nic(
+    ctx,
+    server_id: ServerId,
+    nic_id: int,
+    bandwidth: Optional[int],
+    ip_addresses: Sequence[Optional[str]],
+    ip_address_count: Optional[int],
+    wait: bool,
+):
+    """
+    Change bandwidth or addresses of a network interface.
+
+    `--ip` replaces the addresses of an interface in a network of the project;
+    `--ip-count` sets the number of addresses of an interface in the shared public network.
+    """
+    if ip_addresses and ip_address_count is not None:
+        raise ExclusiveOptionsError(['ip', 'ip-count'])
+    if bandwidth is None and not ip_addresses and ip_address_count is None:
+        raise click.UsageError('Specify at least one of: --bandwidth, --ip, --ip-count')
+
     server_service = _get_server_serivce(ctx)
     nic_service = server_service.nics(server_id=server_id)
     service_resp = asyncio.run(
-        nic_service.update(nic_id=nic_id, bandwidth_mbps=bandwidth, wait=wait),
+        nic_service.update(
+            nic_id=nic_id,
+            bandwidth_mbps=bandwidth,
+            ip_addresses=ip_addresses,
+            ip_address_count=ip_address_count,
+            wait=wait,
+        ),
     )
     echo(service_resp)
 
@@ -889,6 +959,13 @@ def delete_tag(ctx, server_id: ServerId, name: str):
         tag_service.delete(name=name),
     )
     echo(service_resp)
+
+
+def _check_nic_kind(*, project_options: Dict[str, bool], public_options: Dict[str, bool]) -> None:
+    given_project = [name for name, given in project_options.items() if given]
+    given_public = [name for name, given in public_options.items() if given]
+    if given_project and given_public:
+        raise ExclusiveOptionsError(given_project + given_public)
 
 
 class ExclusiveOptionsError(click.UsageError):
