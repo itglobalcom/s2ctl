@@ -2,6 +2,7 @@ from typing import ClassVar, List, Optional, TypedDict, Union
 
 from ssclient.base import BaseService, TaskIDWrap, with_return_task
 from ssclient.network.network_id import NetworkId
+from ssclient.network.public_network import PublicNetworkService
 from ssclient.network.tag import TagService
 from ssclient.task_entities import TaskResourceType, task_resource_id
 
@@ -90,3 +91,6 @@ class BaseNetworkService(BaseService):
 class NetworkService(BaseNetworkService):
     def tags(self, network_id: NetworkId) -> TagService:
         return TagService(self._http_client, network_id)
+
+    def public(self) -> PublicNetworkService:
+        return PublicNetworkService(self._http_client)

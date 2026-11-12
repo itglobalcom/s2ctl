@@ -1,6 +1,7 @@
 from typing import List, Optional, TypedDict
 
 from ssclient.base import BaseService, with_filters
+from ssclient.network.public_network import PublicNetworkPoolItemEntity
 from ssclient.server.backup_entities import BackupStoragesEntity
 
 
@@ -14,6 +15,9 @@ class LocationEntity(TypedDict):
     bandwidth_max: int
     cpu_quantity_options: List[int]
     ram_size_options: List[int]
+    multiple_ips: bool
+    max_ipv4_per_nic: int
+    public_network_pool: List[PublicNetworkPoolItemEntity]
 
 
 class ImageEntity(TypedDict):

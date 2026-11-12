@@ -3,7 +3,7 @@ from typing import Iterable, List, Mapping, Optional, Sequence, TypedDict, Union
 
 from ssclient.base import BaseService, Payload, TaskIDWrap, with_return_task
 from ssclient.server.backup import BackupScheduleEntity, BackupService
-from ssclient.server.nic import NicService
+from ssclient.server.nic import NicCreationData, NicService
 from ssclient.server.power import ServerPowerService
 from ssclient.server.price import ServerPriceService
 from ssclient.server.server_id import ServerId
@@ -23,8 +23,10 @@ class ServerVolumeEntity(TypedDict):
 class ServerNicEntity(TypedDict):
     id: int
     network_id: str
+    network_type: str
     mac: str
     ip_address: str
+    ip_addresses: List[str]
     mask: int
     bandwidth_mbps: int
 
@@ -85,7 +87,7 @@ class BaseServerService(BaseService):  # noqa: WPS214
         cpu: int,
         ram_mb: int,
         volumes: Iterable[VolumeCreationData],
-        networks: Iterable[int],
+        networks: Sequence[NicCreationData],
         ssh_key_ids: List[int],
         backup: Optional[BackupScheduleEntity] = None,
         applications: Sequence[ServerApplication] = (),
@@ -98,7 +100,7 @@ class BaseServerService(BaseService):  # noqa: WPS214
             'cpu': cpu,
             'ram_mb': ram_mb,
             'volumes': [asdict(disk) for disk in volumes],
-            'networks': [{'bandwidth_mbps': bandwidth} for bandwidth in networks],
+            'networks': [nic.payload() for nic in networks],
             'ssh_key_ids': ssh_key_ids,
         }
         if backup is not None:

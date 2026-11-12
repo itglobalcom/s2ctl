@@ -7,7 +7,7 @@ _ID_PATTERN = re.compile(r'^l\d+n\d+$')
 
 
 class NetworkId(NamedTuple):
-    """Составной id изолированной сети: так publisher адресует её в маршрутах раздела."""
+    """Составной id сети проекта, изолированной или публичной: так publisher адресует её в маршрутах раздела."""
 
     value: str  # noqa: WPS110
 
