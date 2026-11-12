@@ -3,6 +3,7 @@ import pytest
 from click.testing import CliRunner
 
 from s2ctl.entrypoint import entry_point
+from ssclient.network.network_id import NETWORK_ID_TEMPLATE
 from ssclient.server.server_id import SERVER_ID_TEMPLATE
 from tests.conftest import FakeRequest
 from tests.s2ctl.conftest import APIKEY
@@ -16,6 +17,7 @@ SERVER_PATH = '{path}/{server_id}'.format(path=SERVERS_PATH, server_id=SERVER_ID
 PRICE_PATH = '{path}/price'.format(path=SERVERS_PATH)
 
 NIC_ID = 3
+NICS_PATH = '{server_path}/nics'.format(server_path=SERVER_PATH)
 NIC_PATH = '{server_path}/nics/{nic_id}'.format(server_path=SERVER_PATH, nic_id=NIC_ID)
 
 VOLUME_ID = 20210
@@ -53,6 +55,32 @@ _CONTRACT_FIELD_CASES = (
     (
         ('edit-nic', SERVER_ID, '--nic-id', str(NIC_ID), '--bandwidth', '100'),
         FakeRequest('PUT', NIC_PATH, {'bandwidth_mbps': 100}),
+    ),
+    # `--ip` повторяется и копит адреса в `ip_addresses[]`, пустое значение — `null`
+    # на своей позиции; незаданные опции правки на провод не уходят.
+    (
+        ('edit-nic', SERVER_ID, '--nic-id', str(NIC_ID), '--ip', '10.0.0.5', '--ip', ''),
+        FakeRequest('PUT', NIC_PATH, {'ip_addresses': ['10.0.0.5', None]}),
+    ),
+    (
+        ('edit-nic', SERVER_ID, '--nic-id', str(NIC_ID), '--bandwidth', '100', '--ip-count', '3'),
+        FakeRequest('PUT', NIC_PATH, {'bandwidth_mbps': 100, 'ip_address_count': 3}),
+    ),
+    (
+        ('add-nic', SERVER_ID, '--network-id', 'l1n5', '--ip', '10.0.0.5', '--ip', '10.0.0.6'),
+        FakeRequest('POST', NICS_PATH, {
+            'network_id': 'l1n5',
+            'bandwidth_mbps': None,
+            'ip_addresses': ['10.0.0.5', '10.0.0.6'],
+        }),
+    ),
+    (
+        ('add-nic', SERVER_ID, '--bandwidth', '100', '--ip-count', '2'),
+        FakeRequest('POST', NICS_PATH, {
+            'network_id': None,
+            'bandwidth_mbps': 100,
+            'ip_address_count': 2,
+        }),
     ),
     (
         _PRICE_ARGS + ('--public-network', '100', '--public-network', '200'),
@@ -283,6 +311,77 @@ _REFUSED_APPLICATIONS = (
 @pytest.mark.parametrize('application_args,reported', _REFUSED_APPLICATIONS)
 def test_create_refuses_applications_out_of_the_order(cli_http_client, application_args, reported):
     result = _invoke(*_CREATE_ARGS, *application_args)
+
+    assert result.exit_code == _USAGE_ERROR_EXIT_CODE
+    assert reported in result.output
+    assert cli_http_client.requests == []
+
+
+_CREATE_ARGS_WITHOUT_NETWORKS = _CREATE_ARGS[:-2]
+
+# Интерфейсы общей публичной сети идут в `networks[]` первыми, интерфейсы сетей проекта —
+# за ними, независимо от порядка опций в командной строке; голая полоса — прежняя форма.
+_CREATE_NETWORK_CASES = (
+    (('--public-network', '100'), [{'bandwidth_mbps': 100}]),
+    (
+        ('--project-network', 'l1n5:1.2.3.4,', '--public-network', '100:2'),
+        [
+            {'bandwidth_mbps': 100, 'ip_address_count': 2},
+            {'network_id': 'l1n5', 'ip_addresses': ['1.2.3.4', None]},
+        ],
+    ),
+    # Сервер только в сетях проекта, одна сеть дважды: без адресов их назначит платформа.
+    (
+        ('--project-network', 'l1n5', '--project-network', 'l1n5:10.0.0.7'),
+        [{'network_id': 'l1n5'}, {'network_id': 'l1n5', 'ip_addresses': ['10.0.0.7']}],
+    ),
+)
+
+
+@pytest.mark.parametrize('network_args,expected_networks', _CREATE_NETWORK_CASES)
+def test_create_sends_the_interfaces_of_the_network_options(
+    cli_http_client, network_args, expected_networks,
+):
+    cli_http_client.on('POST', SERVERS_PATH, {'task_id': 'l1t9'})
+
+    result = _invoke(*_CREATE_ARGS_WITHOUT_NETWORKS, *network_args)
+
+    assert result.exit_code == 0, result.output
+    assert cli_http_client.requests[0].payload['networks'] == expected_networks
+
+
+# Неверная форма интерфейса отсекается до запроса, и пользователь видит формат опции.
+_REFUSED_NETWORK_ARGS = (
+    (('--public-network', 'fast'), 'BANDWIDTH[:IP_COUNT]'),
+    (('--public-network', '100:many'), 'BANDWIDTH[:IP_COUNT]'),
+    (('--project-network', 'n1l5:10.0.0.5'), NETWORK_ID_TEMPLATE),
+)
+
+
+@pytest.mark.parametrize('network_args,reported', _REFUSED_NETWORK_ARGS)
+def test_create_refuses_malformed_interface(cli_http_client, network_args, reported):
+    result = _invoke(*_CREATE_ARGS_WITHOUT_NETWORKS, *network_args)
+
+    assert result.exit_code == _USAGE_ERROR_EXIT_CODE
+    assert reported in result.output
+    assert cli_http_client.requests == []
+
+
+# Опции интерфейса сети проекта (`--network-id`, `--ip`) и общей публичной сети
+# (`--bandwidth`, `--ip-count`) у `add-nic` не смешиваются; у `edit-nic` адреса
+# задаются списком или числом, но не тем и другим, и пустая правка не отправляется.
+_REFUSED_NIC_ARGS = (
+    (('add-nic', SERVER_ID, '--network-id', 'l1n5', '--bandwidth', '100'), "'bandwidth'"),
+    (('add-nic', SERVER_ID, '--network-id', 'l1n5', '--ip-count', '2'), "'ip-count'"),
+    (('add-nic', SERVER_ID, '--ip', '10.0.0.5', '--bandwidth', '100'), "'bandwidth'"),
+    (('edit-nic', SERVER_ID, '--nic-id', str(NIC_ID), '--ip', '10.0.0.5', '--ip-count', '2'), "'ip-count'"),
+    (('edit-nic', SERVER_ID, '--nic-id', str(NIC_ID)), '--ip-count'),
+)
+
+
+@pytest.mark.parametrize('command_args,reported', _REFUSED_NIC_ARGS)
+def test_nic_command_refuses_options_of_the_other_interface_kind(cli_http_client, command_args, reported):
+    result = _invoke(*command_args)
 
     assert result.exit_code == _USAGE_ERROR_EXIT_CODE
     assert reported in result.output

@@ -287,11 +287,13 @@ _ID_BY_PARSER = types.MappingProxyType({
 
 # Значения, которые команда иначе возьмёт не из аргументов: запись DNS требует поля
 # своего типа, правило NAT — адрес, который платформа за него не подставляет,
+# правка интерфейса — хотя бы одно изменяемое поле,
 # а установка автодополнения — оболочку из окружения прогона.
 _EXTRA_ARGS = types.MappingProxyType({
     'domain create-record': ('--ip', '10.0.0.1'),
     'domain update-record': ('--ip', '10.0.0.1'),
     'install-autocomplete': ('bash',),
+    'server edit-nic': ('--bandwidth', '10'),
     'vmware edge upsert-nat-rule': ('--original-ip', '10.0.0.1'),
 })
 
@@ -306,6 +308,7 @@ _STUB_BLIND_COMMANDS = frozenset({
     'gateway add-tag',
     'llm key secret',
     'network add-tag',
+    'network public-add-tag',
     'server add-tag',
     'server price',
     'ssh-key create',

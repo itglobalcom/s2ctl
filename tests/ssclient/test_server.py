@@ -1,7 +1,7 @@
 import pytest
 
 from ssclient.network.network_id import NetworkId
-from ssclient.server.nic import NicService
+from ssclient.server.nic import NicService, ProjectNicCreationData, PublicNicCreationData
 from ssclient.server.server import ServerApplication, ServerService, VolumeCreationData
 from ssclient.server.server_id import ServerId
 from ssclient.task_entities import TaskState
@@ -25,7 +25,7 @@ async def test_create_with_wait_returns_server_addressed_by_task_resources(fake_
         cpu=1,
         ram_mb=1024,
         volumes=[VolumeCreationData('boot', 10240)],
-        networks=[100],
+        networks=[PublicNicCreationData(100)],
         ssh_key_ids=[],
         wait=True,
     )
@@ -61,7 +61,7 @@ async def test_create_sends_the_backup_block_only_when_given(fake_http_client, b
         cpu=1,
         ram_mb=1024,
         volumes=[VolumeCreationData('boot', 10240)],
-        networks=[100],
+        networks=[PublicNicCreationData(100)],
         ssh_key_ids=[],
         backup=backup,
     )
@@ -94,12 +94,42 @@ async def test_create_sends_the_applications_only_when_given(fake_http_client, a
         cpu=1,
         ram_mb=1024,
         volumes=[VolumeCreationData('boot', 10240)],
-        networks=[100],
+        networks=[PublicNicCreationData(100)],
         ssh_key_ids=[],
         applications=applications,
     )
 
     assert fake_http_client.requests == [FakeRequest('POST', 'api/v1/servers', expected_payload)]
+
+
+async def test_create_sends_the_interfaces_of_both_kinds_in_the_order_given(fake_http_client):
+    fake_http_client.on('POST', 'api/v1/servers', {'task_id': 'l2t345'})
+
+    await ServerService(fake_http_client).create(
+        name='srv',
+        location_id='l2',
+        image_id='img',
+        cpu=1,
+        ram_mb=1024,
+        volumes=[VolumeCreationData('boot', 10240)],
+        networks=[
+            PublicNicCreationData(100),
+            PublicNicCreationData(200, ip_address_count=3),
+            ProjectNicCreationData(NetworkId('l1n5')),
+            ProjectNicCreationData(NetworkId('l1n5'), ip_addresses=('10.0.0.5', None)),
+        ],
+        ssh_key_ids=[],
+    )
+
+    # Интерфейс общей публичной сети несёт полосу и число адресов, интерфейс сети
+    # проекта — сеть и адреса; ключ без значения не отправляется, а `None`
+    # на позиции адреса уходит `null` — адрес назначит платформа.
+    assert fake_http_client.requests[0].payload['networks'] == [
+        {'bandwidth_mbps': 100},
+        {'bandwidth_mbps': 200, 'ip_address_count': 3},
+        {'network_id': 'l1n5'},
+        {'network_id': 'l1n5', 'ip_addresses': ['10.0.0.5', None]},
+    ]
 
 
 async def test_set_configuration_puts_whole_configuration_and_reads_known_server(fake_http_client):
@@ -165,6 +195,24 @@ async def test_nic_update_puts_bandwidth_and_reads_known_nic(fake_http_client):
     ]
 
 
+# Адреса интерфейса — поля той же операции правки: уходят только заданные,
+# незаданная полоса не превращается в `null`.
+@pytest.mark.parametrize('changes,expected_payload', (
+    ({'ip_addresses': ('10.0.0.5', None)}, {'ip_addresses': ['10.0.0.5', None]}),
+    ({'ip_address_count': 3}, {'ip_address_count': 3}),
+    ({'bandwidth_mbps': 200, 'ip_address_count': 3}, {'bandwidth_mbps': 200, 'ip_address_count': 3}),
+))
+async def test_nic_update_puts_only_the_given_fields(fake_http_client, changes, expected_payload):
+    fake_http_client.on('PUT', 'api/v1/servers/l2s99/nics/7', {'task_id': 'l2t345'})
+
+    task_wrap = await NicService(fake_http_client, SERVER_ID).update(7, **changes)
+
+    assert fake_http_client.requests == [
+        FakeRequest('PUT', 'api/v1/servers/l2s99/nics/7', expected_payload),
+    ]
+    assert task_wrap == {'task_id': 'l2t345'}
+
+
 async def test_add_nic_with_wait_reads_nic_from_task_resources(fake_http_client):
     fake_http_client.on('POST', 'api/v1/servers/l2s99/nics', {'task_id': 'l2t347'})
     fake_http_client.on(
@@ -203,6 +251,32 @@ async def test_add_nic_sends_network_id_as_contract_string(
         'network_id': expected_field,
         'bandwidth_mbps': 100,
     })]
+
+
+# Адреса — у интерфейса сети проекта списком, у общей публичной сети числом;
+# `network_id` и `bandwidth_mbps` остаются на проводе и пустыми, как без адресов.
+@pytest.mark.parametrize('network_id,bandwidth,addresses,expected_payload', (
+    (
+        NetworkId('l1n3'), None, {'ip_addresses': ('10.0.0.5', None)},
+        {'network_id': 'l1n3', 'bandwidth_mbps': None, 'ip_addresses': ['10.0.0.5', None]},
+    ),
+    (
+        None, 100, {'ip_address_count': 2},
+        {'network_id': None, 'bandwidth_mbps': 100, 'ip_address_count': 2},
+    ),
+))
+async def test_add_nic_sends_the_addresses_of_the_interface(
+    fake_http_client, network_id, bandwidth, addresses, expected_payload,
+):
+    fake_http_client.on('POST', 'api/v1/servers/l2s99/nics', {'task_id': 'l2t345'})
+
+    await NicService(fake_http_client, SERVER_ID).create(
+        network_id=network_id, bandwidth=bandwidth, **addresses,
+    )
+
+    assert fake_http_client.requests == [
+        FakeRequest('POST', 'api/v1/servers/l2s99/nics', expected_payload),
+    ]
 
 
 # Ссылку на задачу удаления publisher отдаёт только по `return_task=true`: без него

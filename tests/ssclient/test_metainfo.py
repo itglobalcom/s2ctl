@@ -20,6 +20,12 @@ LOCATION_ENTITY = {
     'bandwidth_max': 1000,
     'cpu_quantity_options': [1, 2, 4],
     'ram_size_options': [512, 1024, 2048],
+    'multiple_ips': True,
+    'max_ipv4_per_nic': 8,
+    'public_network_pool': [
+        {'prefix_length': 29, 'cluster_type_id': 2, 'free': 4},
+        {'prefix_length': 28, 'cluster_type_id': 2, 'free': 0},
+    ],
 }
 
 IMAGE_ENTITY = {
