@@ -178,15 +178,14 @@ def public_create(
 ):
     """Issue a public network from the pool of the location to the project."""
     net_service = _get_public_net_service(ctx)
-    service_resp = asyncio.run(net_service.create(
+    echo(asyncio.run(net_service.create(
         location_id=location,
         prefix_length=prefix_length,
         cluster_type_id=cluster_type_id,
         name=name,
         description=description,
         wait=wait,
-    ))
-    echo(service_resp)
+    )))
 
 
 @network.command('public-list', cls=S2CTLCommand)
@@ -195,8 +194,7 @@ def public_create(
 def public_list(ctx):
     """Display all public networks of the project."""
     net_service = _get_public_net_service(ctx)
-    service_resp = asyncio.run(net_service.list())
-    echo(service_resp)
+    echo(asyncio.run(net_service.list()))
 
 
 @network.command('public-get', cls=S2CTLCommand)
@@ -206,8 +204,7 @@ def public_list(ctx):
 def public_get(ctx, network_id: NetworkId):
     """Get information about a public network."""
     net_service = _get_public_net_service(ctx)
-    service_resp = asyncio.run(net_service.get(network_id=network_id))
-    echo(service_resp)
+    echo(asyncio.run(net_service.get(network_id=network_id)))
 
 
 @network.command('public-delete', cls=S2CTLCommand)
@@ -218,8 +215,7 @@ def public_get(ctx, network_id: NetworkId):
 def public_delete(ctx, network_id: NetworkId, wait: bool):
     """Return a public network to the pool of the location."""
     net_service = _get_public_net_service(ctx)
-    service_resp = asyncio.run(net_service.delete(network_id=network_id, wait=wait))
-    echo(service_resp)
+    echo(asyncio.run(net_service.delete(network_id=network_id, wait=wait)))
 
 
 @network.command('public-add-tag', cls=S2CTLCommand)
@@ -230,8 +226,7 @@ def public_delete(ctx, network_id: NetworkId, wait: bool):
 def public_add_tag(ctx, network_id: NetworkId, name: str):
     """Add tag to a public network."""
     tag_service = _get_public_net_service(ctx).tags(network_id=network_id)
-    service_resp = asyncio.run(tag_service.create(name=name))
-    echo(service_resp)
+    echo(asyncio.run(tag_service.create(name=name)))
 
 
 @network.command('public-delete-tag', cls=S2CTLCommand)
@@ -242,5 +237,4 @@ def public_add_tag(ctx, network_id: NetworkId, name: str):
 def public_delete_tag(ctx, network_id: NetworkId, name: str):
     """Remove tag from a public network."""
     tag_service = _get_public_net_service(ctx).tags(network_id=network_id)
-    service_resp = asyncio.run(tag_service.delete(name=name))
-    echo(service_resp)
+    echo(asyncio.run(tag_service.delete(name=name)))
