@@ -121,8 +121,7 @@ git push origin vX.Y.Z
   `test_help_of_every_command_needs_no_api_key`.
 - **Удаление, у которого publisher отдаёт задачу, ходит через
   `with_return_task`** и несёт `--wait`: без параметра ответ пуст. Задачи нет
-  у `ssh-key delete` и удалений тега (`*delete-tag`) — там опции быть не должно
-  (парность проверяет `tests/s2ctl/test_cli_tree.py`).
+  у `ssh-key delete` и удалений тега (`*delete-tag`) — там опции быть не должно.
 - **Неожиданный отказ не печатает трассировку:** внутри команды его ловит
   обёртка `S2CTLCommand`, вне команды (разбор конфигурации, колбэк параметра) —
   перехват в `run_cli`. Признак отладки — `DEBUG_MODE` из `s2ctl.click`,
