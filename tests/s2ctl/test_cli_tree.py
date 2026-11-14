@@ -299,17 +299,13 @@ _EXTRA_ARGS = types.MappingProxyType({
 
 # Команды, про которые заглушка ничего сказать не может, и почему:
 # ответ этих операций — тело самой сущности, а заглушка отвечает ссылкой на задачу
-# на любую мутацию, поэтому ссылку от сущности здесь не отличить;
+# на любую мутацию, кроме создания тега, поэтому ссылку от сущности здесь не отличить;
 # `ansible get-inventory` операции контракта не соответствует вовсе — он собирает
 # инвентарь из уже прочитанных серверов, и собирать его заглушке не из чего;
 # `llm key secret` печатает тело ответа целиком, и ссылку заглушки он печатает как секрет.
 _STUB_BLIND_COMMANDS = frozenset({
     'ansible get-inventory',
-    'gateway add-tag',
     'llm key secret',
-    'network add-tag',
-    'network public-add-tag',
-    'server add-tag',
     'server price',
     'ssh-key create',
 })
@@ -338,6 +334,8 @@ class _AnyApi(object):
         return _AnyResponse({})
 
     async def post(self, path, payload=None):
+        if path.endswith('/tags'):
+            return _AnyResponse(payload)
         return _AnyResponse({'task_id': 'l1t9'})
 
     async def put(self, path, payload=None):
